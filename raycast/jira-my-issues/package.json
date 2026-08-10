@@ -1,0 +1,74 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "jira-my-issues",
+  "title": "Jira My Issues",
+  "description": "List your open Jira issues and copy `KEY Summary` to the clipboard for an AI agent.",
+  "icon": "command-icon.png",
+  "author": "narze",
+  "categories": ["Developer Tools"],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "my-issues",
+      "title": "My Issues",
+      "subtitle": "Jira",
+      "description": "Find one of your open Jira issues and copy its key and summary.",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "siteUrl",
+      "title": "Jira Site URL",
+      "description": "Your Jira Cloud site, for example https://your-team.atlassian.net",
+      "type": "textfield",
+      "required": true,
+      "placeholder": "https://your-team.atlassian.net"
+    },
+    {
+      "name": "email",
+      "title": "Account Email",
+      "description": "The Atlassian account email that owns the API token.",
+      "type": "textfield",
+      "required": true,
+      "placeholder": "you@example.com"
+    },
+    {
+      "name": "apiToken",
+      "title": "API Token",
+      "description": "Create one at https://id.atlassian.com/manage-profile/security/api-tokens",
+      "type": "password",
+      "required": true
+    },
+    {
+      "name": "jql",
+      "title": "JQL",
+      "description": "The query used to list issues.",
+      "type": "textfield",
+      "required": false,
+      "default": "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.104.24",
+    "@raycast/utils": "^2.3.0"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.0.4",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.10",
+    "eslint": "^9.22.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "vitest": "^4.1.10"
+  },
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint",
+    "publish": "ray publish",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  }
+}
