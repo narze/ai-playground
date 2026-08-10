@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import manifest from "../../package.json";
 import {
+  DEFAULT_JQL,
   basicAuthHeader,
   buildBrowseUrl,
   buildSearchRequestBody,
   buildSearchUrl,
+  formatApiError,
   formatIssueForClipboard,
   groupIssuesByStatusCategory,
   normalizeSiteUrl,
@@ -208,5 +211,53 @@ describe("groupIssuesByStatusCategory", () => {
 
   it("returns nothing for an empty list", () => {
     expect(groupIssuesByStatusCategory([])).toEqual([]);
+  });
+});
+
+describe("DEFAULT_JQL", () => {
+  it("matches the default declared in the extension manifest", () => {
+    const preference = manifest.preferences.find((entry) => entry.name === "jql");
+    expect(preference?.default).toBe(DEFAULT_JQL);
+  });
+});
+
+describe("formatApiError", () => {
+  it("blames the credentials on 401, and names the fields to check", () => {
+    const message = formatApiError(401, {});
+    expect(message).toMatch(/email/i);
+    expect(message).toMatch(/api token/i);
+  });
+
+  it("blames permissions on 403", () => {
+    expect(formatApiError(403, {})).toMatch(/permission/i);
+  });
+
+  it("surfaces the Jira message for a bad JQL query", () => {
+    const message = formatApiError(400, {
+      errorMessages: ["Field 'assigne' does not exist or you do not have permission to view it."],
+    });
+    expect(message).toContain("Field 'assigne' does not exist");
+  });
+
+  it("surfaces field level errors when errorMessages is empty", () => {
+    expect(formatApiError(400, { errorMessages: [], errors: { jql: "Unable to parse query." } })).toContain(
+      "Unable to parse query.",
+    );
+  });
+
+  it("names rate limiting on 429", () => {
+    expect(formatApiError(429, {})).toMatch(/too many requests|rate/i);
+  });
+
+  it("falls back to the status code when the body explains nothing", () => {
+    expect(formatApiError(503, null)).toContain("503");
+  });
+
+  it("does not repeat the same message twice", () => {
+    const message = formatApiError(400, {
+      errorMessages: ["Bad query."],
+      errors: { jql: "Bad query." },
+    });
+    expect(message.match(/Bad query\./g)).toHaveLength(1);
   });
 });
