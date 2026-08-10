@@ -17,14 +17,8 @@ import {
   formatIssueForClipboard,
   groupIssuesByStatusCategory,
   type Issue,
+  type JiraPreferences,
 } from "./lib/jira";
-
-interface JiraPreferences {
-  siteUrl: string;
-  email: string;
-  apiToken: string;
-  jql?: string;
-}
 
 export default function MyIssues() {
   const { siteUrl, email, apiToken, jql: configuredJql } = getPreferenceValues<JiraPreferences>();

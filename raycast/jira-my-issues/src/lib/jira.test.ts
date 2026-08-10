@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import manifest from "../../package.json";
 import {
   DEFAULT_JQL,
+  PREFERENCE_NAMES,
   basicAuthHeader,
   buildBrowseUrl,
   buildSearchRequestBody,
@@ -214,10 +215,19 @@ describe("groupIssuesByStatusCategory", () => {
   });
 });
 
-describe("DEFAULT_JQL", () => {
-  it("matches the default declared in the extension manifest", () => {
+describe("the extension manifest", () => {
+  it("declares the default JQL the code falls back to", () => {
     const preference = manifest.preferences.find((entry) => entry.name === "jql");
     expect(preference?.default).toBe(DEFAULT_JQL);
+  });
+
+  it("declares exactly the preferences the command reads", () => {
+    expect(manifest.preferences.map((entry) => entry.name)).toEqual([...PREFERENCE_NAMES]);
+  });
+
+  it("keeps the API token in the Keychain by declaring it as a password", () => {
+    const preference = manifest.preferences.find((entry) => entry.name === "apiToken");
+    expect(preference?.type).toBe("password");
   });
 });
 

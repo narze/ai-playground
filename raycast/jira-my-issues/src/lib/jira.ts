@@ -25,6 +25,20 @@ export interface SearchRequestBody {
   maxResults: number;
 }
 
+/**
+ * The preferences the command reads. Renaming one in package.json without
+ * renaming it here would silently yield `undefined` at runtime, so a test
+ * asserts these names against the manifest. Keep the two in step.
+ */
+export const PREFERENCE_NAMES = ["siteUrl", "email", "apiToken", "jql"] as const;
+
+export interface JiraPreferences {
+  siteUrl: string;
+  email: string;
+  apiToken: string;
+  jql?: string;
+}
+
 /** One page is the whole list for this command. See README for why. */
 export const MAX_RESULTS = 100;
 
