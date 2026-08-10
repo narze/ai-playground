@@ -21,6 +21,18 @@ and no features that do not serve the copy-into-an-agent loop.
 
 ## Setup
 
+Run the guided setup script and skip to [Usage](#usage):
+
+```bash
+./scripts/setup.sh
+```
+
+It walks you through creating the API token and pasting everything into
+Raycast. It writes nothing to disk - the token goes to your clipboard only,
+then straight into Raycast's Keychain-backed preferences.
+
+To do it by hand instead:
+
 1. Create an API token at
    [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens).
 2. Open the extension preferences in Raycast and fill in:
