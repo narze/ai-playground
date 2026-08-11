@@ -7,12 +7,18 @@ import {
   buildBrowseUrl,
   buildSearchRequestBody,
   buildSearchUrl,
+  findSprintFieldId,
   formatApiError,
   formatIssueForClipboard,
   groupIssuesByStatusCategory,
+  groupIssuesBySprint,
   normalizeSiteUrl,
+  overrideOrderByRank,
   parseSearchResponse,
+  parseSprintField,
+  pickCurrentSprint,
   type Issue,
+  type Sprint,
 } from "./jira";
 
 const issue = (over: Partial<Issue> = {}): Issue => ({
@@ -21,6 +27,14 @@ const issue = (over: Partial<Issue> = {}): Issue => ({
   statusName: "In Progress",
   statusCategoryKey: "indeterminate",
   updatedAt: new Date("2026-08-10T04:23:11.000Z"),
+  ...over,
+});
+
+const sprint = (over: Partial<Sprint> = {}): Sprint => ({
+  id: 1,
+  name: "EVP 26.15",
+  state: "active",
+  startDate: new Date("2026-08-03T09:00:00.000Z"),
   ...over,
 });
 
@@ -91,6 +105,47 @@ describe("buildSearchRequestBody", () => {
       "status",
       "updated",
     ]);
+  });
+
+  it("appends extra field ids for sprint mode without disturbing the base set", () => {
+    expect(buildSearchRequestBody("assignee = currentUser()", 100, ["customfield_10020"]).fields).toEqual([
+      "summary",
+      "status",
+      "updated",
+      "customfield_10020",
+    ]);
+  });
+
+  it("does not request the same field twice", () => {
+    expect(buildSearchRequestBody("assignee = currentUser()", 100, ["status"]).fields).toEqual([
+      "summary",
+      "status",
+      "updated",
+    ]);
+  });
+});
+
+describe("overrideOrderByRank", () => {
+  it("replaces an existing order by clause", () => {
+    expect(overrideOrderByRank("assignee = currentUser() ORDER BY updated DESC")).toBe(
+      "assignee = currentUser() ORDER BY Rank ASC",
+    );
+  });
+
+  it("is case insensitive about the clause it replaces", () => {
+    expect(overrideOrderByRank("assignee = currentUser() order by updated desc")).toBe(
+      "assignee = currentUser() ORDER BY Rank ASC",
+    );
+  });
+
+  it("appends the clause when the jql has none", () => {
+    expect(overrideOrderByRank("assignee = currentUser()")).toBe(
+      "assignee = currentUser() ORDER BY Rank ASC",
+    );
+  });
+
+  it("handles an empty jql without producing a stray leading space", () => {
+    expect(overrideOrderByRank("")).toBe("ORDER BY Rank ASC");
   });
 });
 
@@ -173,6 +228,167 @@ describe("parseSearchResponse", () => {
       issues: [{ key: "ABC-4", fields: { updated: "not-a-date" } }],
     });
     expect(only.updatedAt).toBeUndefined();
+  });
+
+  it("leaves sprint undefined when no sprint field id is given", () => {
+    const [only] = parseSearchResponse({
+      issues: [{ key: "ABC-5", fields: { customfield_10020: [{ id: 1, name: "S1", state: "active" }] } }],
+    });
+    expect(only.sprint).toBeUndefined();
+  });
+
+  it("populates sprint from the named field when a sprint field id is given", () => {
+    const [only] = parseSearchResponse(
+      {
+        issues: [
+          {
+            key: "ABC-6",
+            fields: {
+              customfield_10020: [
+                { id: 42, name: "EVP 26.15", state: "active", startDate: "2026-08-03T09:00:00.000Z" },
+              ],
+            },
+          },
+        ],
+      },
+      "customfield_10020",
+    );
+    expect(only.sprint).toEqual({
+      id: 42,
+      name: "EVP 26.15",
+      state: "active",
+      startDate: new Date("2026-08-03T09:00:00.000Z"),
+    });
+  });
+});
+
+describe("findSprintFieldId", () => {
+  it("matches by the sprint field's stable schema type", () => {
+    const fields = [
+      {
+        id: "customfield_10001",
+        name: "Story Points",
+        schema: { custom: "com.pyxis.greenhopper.jira:gh-points" },
+      },
+      { id: "customfield_10020", name: "Sprint", schema: { custom: "com.pyxis.greenhopper.jira:gh-sprint" } },
+    ];
+    expect(findSprintFieldId(fields)).toBe("customfield_10020");
+  });
+
+  it("falls back to matching the display name when the schema is missing", () => {
+    expect(findSprintFieldId([{ id: "customfield_10099", name: "sprint" }])).toBe("customfield_10099");
+  });
+
+  it("returns undefined when nothing matches", () => {
+    expect(findSprintFieldId([{ id: "customfield_10001", name: "Story Points" }])).toBeUndefined();
+  });
+
+  it("returns undefined for a payload that is not a field list", () => {
+    expect(findSprintFieldId(null)).toBeUndefined();
+    expect(findSprintFieldId({})).toBeUndefined();
+  });
+});
+
+describe("parseSprintField", () => {
+  it("parses a well formed sprint entry", () => {
+    expect(
+      parseSprintField([
+        { id: 1, name: "EVP 26.15", state: "active", startDate: "2026-08-03T09:00:00.000Z" },
+      ]),
+    ).toEqual([sprint()]);
+  });
+
+  it("parses a sprint with no start date", () => {
+    expect(parseSprintField([{ id: 2, name: "Backlog-ish", state: "future" }])).toEqual([
+      { id: 2, name: "Backlog-ish", state: "future", startDate: undefined },
+    ]);
+  });
+
+  it("skips an entry with an unrecognised state", () => {
+    expect(parseSprintField([{ id: 3, name: "Weird", state: "archived" }])).toEqual([]);
+  });
+
+  it("skips an entry missing an id or a name", () => {
+    expect(
+      parseSprintField([
+        { name: "No id", state: "active" },
+        { id: 4, state: "active" },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("returns nothing for a non-array value", () => {
+    expect(parseSprintField(undefined)).toEqual([]);
+    expect(parseSprintField("not an array")).toEqual([]);
+  });
+});
+
+describe("pickCurrentSprint", () => {
+  it("prefers the active sprint over future or closed ones", () => {
+    const active = sprint({ state: "active" });
+    expect(
+      pickCurrentSprint([sprint({ id: 2, state: "closed" }), active, sprint({ id: 3, state: "future" })]),
+    ).toEqual(active);
+  });
+
+  it("falls back to the soonest future sprint when nothing is active", () => {
+    const soon = sprint({ id: 2, state: "future", startDate: new Date("2026-08-17T00:00:00.000Z") });
+    const later = sprint({ id: 3, state: "future", startDate: new Date("2026-08-31T00:00:00.000Z") });
+    expect(pickCurrentSprint([later, soon])).toEqual(soon);
+  });
+
+  it("falls back to the most recently closed sprint when nothing is active or future", () => {
+    const older = sprint({ id: 2, state: "closed", startDate: new Date("2026-07-06T00:00:00.000Z") });
+    const recent = sprint({ id: 3, state: "closed", startDate: new Date("2026-07-20T00:00:00.000Z") });
+    expect(pickCurrentSprint([older, recent])).toEqual(recent);
+  });
+
+  it("returns undefined for an issue with no sprint", () => {
+    expect(pickCurrentSprint([])).toBeUndefined();
+  });
+});
+
+describe("groupIssuesBySprint", () => {
+  it("orders active before future before backlog, like the real backlog view", () => {
+    const active = sprint({ id: 1, name: "EVP 26.15", state: "active" });
+    const future = sprint({ id: 2, name: "EVP 26.16", state: "future", startDate: new Date("2026-08-17") });
+    const sections = groupIssuesBySprint([
+      issue({ key: "B-1", sprint: undefined }),
+      issue({ key: "F-1", sprint: future }),
+      issue({ key: "A-1", sprint: active }),
+    ]);
+    expect(sections.map((s) => s.title)).toEqual(["EVP 26.15", "EVP 26.16", "Backlog"]);
+  });
+
+  it("orders multiple future sprints by start date", () => {
+    const soon = sprint({ id: 2, name: "EVP 26.16", state: "future", startDate: new Date("2026-08-17") });
+    const later = sprint({ id: 3, name: "EVP 26.17", state: "future", startDate: new Date("2026-08-31") });
+    const sections = groupIssuesBySprint([issue({ sprint: later }), issue({ key: "X", sprint: soon })]);
+    expect(sections.map((s) => s.title)).toEqual(["EVP 26.16", "EVP 26.17"]);
+  });
+
+  it("keeps rank order within a sprint section", () => {
+    const active = sprint();
+    const sections = groupIssuesBySprint([
+      issue({ key: "R-1", sprint: active }),
+      issue({ key: "R-2", sprint: active }),
+      issue({ key: "R-3", sprint: active }),
+    ]);
+    expect(sections[0].issues.map((i) => i.key)).toEqual(["R-1", "R-2", "R-3"]);
+  });
+
+  it("uses a stable key derived from the sprint id", () => {
+    const sections = groupIssuesBySprint([issue({ sprint: sprint({ id: 99 }) })]);
+    expect(sections[0].key).toBe("sprint-99");
+  });
+
+  it("buckets issues with no sprint under Backlog", () => {
+    const sections = groupIssuesBySprint([issue({ sprint: undefined })]);
+    expect(sections).toEqual([{ key: "backlog", title: "Backlog", issues: [issue({ sprint: undefined })] }]);
+  });
+
+  it("returns nothing for an empty list", () => {
+    expect(groupIssuesBySprint([])).toEqual([]);
   });
 });
 

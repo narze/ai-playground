@@ -9,13 +9,15 @@ import {
   showHUD,
   Keyboard,
 } from "@raycast/api";
-import { showFailureToast, useCachedPromise } from "@raycast/utils";
+import { showFailureToast, useCachedPromise, useCachedState } from "@raycast/utils";
 import { fetchIssues } from "./jira-client";
 import {
   DEFAULT_JQL,
   buildBrowseUrl,
   formatIssueForClipboard,
+  groupIssuesBySprint,
   groupIssuesByStatusCategory,
+  type GroupBy,
   type Issue,
   type JiraPreferences,
 } from "./lib/jira";
@@ -24,11 +26,15 @@ export default function MyIssues() {
   const { siteUrl, email, apiToken, jql: configuredJql } = getPreferenceValues<JiraPreferences>();
   const jql = configuredJql?.trim() ? configuredJql.trim() : DEFAULT_JQL;
 
+  // Remembered across runs, like Jira's own view switcher - flip it once and
+  // it stays flipped.
+  const [groupBy, setGroupBy] = useCachedState<GroupBy>("groupBy", "status");
+
   // Credentials are captured by the closure rather than passed as arguments,
   // which keeps the API token out of the cache key useCachedPromise persists.
   const { data, isLoading, error } = useCachedPromise(
-    (query: string) => fetchIssues({ siteUrl, email, apiToken }, query),
-    [jql],
+    (query: string, grouping: GroupBy) => fetchIssues({ siteUrl, email, apiToken }, query, grouping),
+    [jql, groupBy],
     {
       keepPreviousData: true,
       onError: async (failure) => {
@@ -38,10 +44,19 @@ export default function MyIssues() {
   );
 
   const issues = data ?? [];
-  const sections = groupIssuesByStatusCategory(issues);
+  const sections = groupBy === "sprint" ? groupIssuesBySprint(issues) : groupIssuesByStatusCategory(issues);
 
   return (
-    <List isLoading={isLoading} searchBarPlaceholder="Filter your issues">
+    <List
+      isLoading={isLoading}
+      searchBarPlaceholder="Filter your issues"
+      searchBarAccessory={
+        <List.Dropdown tooltip="Group By" value={groupBy} onChange={(value) => setGroupBy(value as GroupBy)}>
+          <List.Dropdown.Item title="Status" value="status" />
+          <List.Dropdown.Item title="Sprint" value="sprint" />
+        </List.Dropdown>
+      }
+    >
       {error ? (
         <List.EmptyView
           icon={Icon.Warning}
@@ -58,11 +73,7 @@ export default function MyIssues() {
         />
       )}
       {sections.map((section) => (
-        <List.Section
-          key={section.categoryKey}
-          title={section.title}
-          subtitle={String(section.issues.length)}
-        >
+        <List.Section key={section.key} title={section.title} subtitle={String(section.issues.length)}>
           {section.issues.map((issue) => (
             <IssueItem key={issue.key} issue={issue} siteUrl={siteUrl} />
           ))}

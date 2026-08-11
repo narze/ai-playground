@@ -21,6 +21,18 @@ and no features that do not serve the copy-into-an-agent loop.
 
 ## Setup
 
+Run the guided setup script and skip to [Usage](#usage):
+
+```bash
+./scripts/setup.sh
+```
+
+It walks you through creating the API token and pasting everything into
+Raycast. It writes nothing to disk - the token goes to your clipboard only,
+then straight into Raycast's Keychain-backed preferences.
+
+To do it by hand instead:
+
 1. Create an API token at
    [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens).
 2. Open the extension preferences in Raycast and fill in:
@@ -47,8 +59,16 @@ fetched, so typing never waits on the network.
 | Copy issue URL             | `⌘ ⇧ C`  |
 
 Rows show the summary as the title and the key as the subtitle, with the status
-and the last-updated time on the right. Issues are grouped by status category,
-In Progress first.
+and the last-updated time on the right.
+
+A dropdown next to the search bar switches how issues are grouped, and
+remembers your choice between runs:
+
+- **Status** (default) - grouped by status category, In Progress first.
+- **Sprint** - grouped and ordered the way Jira's own backlog view is: your
+  active sprint(s) first, then future sprints in start-date order, then
+  unscheduled work under Backlog. Within a sprint, order matches its board
+  rank rather than your JQL's own sort - see below.
 
 ## Configuring the query
 
@@ -64,6 +84,12 @@ differently. Leaving it blank restores the default.
 The command fetches a single page of up to 100 issues. If your query matches
 more than that, narrow it - past 100 open issues, typing in the search bar beats
 scrolling anyway.
+
+Sprint grouping only works on a Scrum board - it needs Jira's Sprint field,
+which the extension resolves once per site and caches. If your JQL's own
+`ORDER BY` matters to you, note that Sprint grouping overrides it with
+`ORDER BY Rank ASC` for the fetch, so the list matches board position; Status
+grouping always uses your JQL's order untouched.
 
 ## Development
 
